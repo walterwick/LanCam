@@ -5,7 +5,7 @@ Telefon kamerasını yerel ağda (Wi-Fi) tarayıcıdan izlemek için basit Andro
 - Telefon WebRTC ile H.264 (gerektiğinde VP8) yayın yapar; gecikme LAN'da düşüktür.
 - PC'de kurulum gerekmez; tarayıcıdan `http://<telefon-ip>:<port>` açılır.
 - 8080 doluysa uygulama 8081, 8082, ... portlarını dener ve ekranda çalışan adresi gösterir.
-- 720p30 varsayılan, 1080p30 seçilebilir. Ön/arka kamera değiştirilebilir.
+- 720p30 varsayılan; 480p/720p/1080p ve 30/60 fps seçilebilir. Ön/arka kamera değiştirilebilir.
 - Giriş kodu yoktur; ağdaki herkes adresi bilirse izleyebilir (tek izleyici).
 - Uygulama arka plana atılsa da yayın sürer. Bildirimdeki `Durdur` veya uygulamadaki `Durdur` ile kapanır.
 
@@ -49,6 +49,7 @@ Görüntü (sadece bu tarayıcıyı etkiler, tarayıcıda saklanır):
 
 Telefon kaynağı (telefonu etkiler):
 - **Çözünürlük:** 480p, 720p, 1080p. Değişince bitrate varsayılan değere döner (2/4/8 Mbps).
+- **FPS:** 30 veya 60. 60 fps yalnızca telefonun kamerası 720p'de 60 fps destekliyorsa ve ışık yeterliyse akıcı olur; aksi halde telefon yakalama hızını düşürür. Emülatörde 60 fps yazılım kamera yüzünden yavaş kalır.
 - **Bitrate:** 1, 2, 4, 6, 8, 12 Mbps.
 - **Kamera:** arka veya ön.
 

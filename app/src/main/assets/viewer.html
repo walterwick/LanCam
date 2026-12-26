@@ -290,7 +290,7 @@
 
     <section>
       <h3>Telefon kaynağı</h3>
-      <p class="sub">Bu ayarlar telefonu etkiler. Çözünürlük veya kamera değişince görüntü kısa süre donabilir. Çözünürlük değişince bitrate varsayılan değere döner.</p>
+      <p class="sub">Bu ayarlar telefonu etkiler. Çözünürlük, fps veya kamera değişince görüntü kısa süre donabilir. Çözünürlük değişince bitrate varsayılan değere döner. 60 fps için telefonun kamerası ve ışığı yeterli olmalı.</p>
 
       <div class="field">
         <div class="field-label"><span>Çözünürlük</span></div>
@@ -298,6 +298,14 @@
           <button class="seg" data-value="480p">480p</button>
           <button class="seg" data-value="720p">720p</button>
           <button class="seg" data-value="1080p">1080p</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>FPS</span></div>
+        <div class="chips" id="fpsChips">
+          <button class="seg" data-value="30">30</button>
+          <button class="seg" data-value="60">60</button>
         </div>
       </div>
 
@@ -357,6 +365,7 @@
   const fitContainBtn = document.getElementById("fitContainBtn");
   const fitCoverBtn = document.getElementById("fitCoverBtn");
   const resChips = document.getElementById("resChips");
+  const fpsChips = document.getElementById("fpsChips");
   const bitrateChips = document.getElementById("bitrateChips");
   const camChips = document.getElementById("camChips");
   const bitrateVal = document.getElementById("bitrateVal");
@@ -873,6 +882,10 @@
     resChips.querySelectorAll("button").forEach(function (b) {
       b.classList.toggle("active", b.dataset.value === res);
     });
+    const fps = Number(phoneState.fps) || 30;
+    fpsChips.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", Number(b.dataset.value) === fps);
+    });
     const bps = phoneState.bitrateBps || 0;
     bitrateVal.textContent = bps > 0 ? (bps / 1000000).toFixed(bps % 1000000 === 0 ? 0 : 1) + " Mbps" : "";
     bitrateChips.querySelectorAll("button").forEach(function (b) {
@@ -920,6 +933,11 @@
     const btn = e.target.closest("button[data-value]");
     if (!btn) return;
     setPhone({ resolution: btn.dataset.value });
+  });
+  fpsChips.addEventListener("click", function (e) {
+    const btn = e.target.closest("button[data-value]");
+    if (!btn) return;
+    setPhone({ fps: Number(btn.dataset.value) });
   });
   bitrateChips.addEventListener("click", function (e) {
     const btn = e.target.closest("button[data-bps]");

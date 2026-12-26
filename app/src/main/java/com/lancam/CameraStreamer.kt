@@ -92,6 +92,7 @@ class CameraStreamer(
             .put("resolution", resolutionLabel())
             .put("width", width)
             .put("height", height)
+            .put("fps", fps)
             .put("bitrateBps", bitrateBps)
             .put("camera", if (frontCamera) "front" else "back")
             .put("streaming", isStreaming)
@@ -114,7 +115,6 @@ class CameraStreamer(
                 if (width != dims.first || height != dims.second) {
                     width = dims.first
                     height = dims.second
-                    fps = 30
                     bitrateBps = dims.third
                     sourceChanged = true
                     sourceStatus = "Çözünürlük: ${resolutionLabel()}"
@@ -132,6 +132,15 @@ class CameraStreamer(
                     frontCamera = wantFront
                     sourceChanged = true
                     sourceStatus = if (frontCamera) "Ön kamera" else "Arka kamera"
+                }
+            }
+            if (request.has("fps")) {
+                val wantFps = request.optInt("fps", -1)
+                if (wantFps != 30 && wantFps != 60) throw IllegalArgumentException("geçersiz fps: $wantFps")
+                if (fps != wantFps) {
+                    fps = wantFps
+                    sourceChanged = true
+                    if (sourceStatus == null) sourceStatus = "FPS: $wantFps"
                 }
             }
             if (request.has("bitrateBps")) {
@@ -172,12 +181,10 @@ class CameraStreamer(
             if (width >= 1920) {
                 width = 1280
                 height = 720
-                fps = 30
                 bitrateBps = 4_000_000
             } else {
                 width = 1920
                 height = 1080
-                fps = 30
                 bitrateBps = 8_000_000
             }
         }
