@@ -55,11 +55,18 @@ Telefon kaynağı (telefonu etkiler):
 
 Çözünürlük veya kamera değişince bağlantı kısa süre kopabilir; tarayıcı kendiliğinden yeniden bağlanır. Telefon ekranındaki etiketler de güncellenir. Bu uçlar (`/state`, `/control`) giriş kodu istemez; ağdaki herkes ayar değiştirebilir.
 
+## Gecikme ayarları
+
+- Tarayıcı tarafında `RTCRtpReceiver.jitterBufferTarget = 0` istenir; tarayıcı oynatma tamponunu olabildiğince küçük tutar. Wi-Fi dalgalanırsa takılma artabilir.
+- Telefon tarafında `MAINTAIN_FRAMERATE` kullanılır; ağ daralınca fps yerine çözünürlük düşer.
+- Yayın sırasında Wi-Fi kilidi alınır: Android 10+ için `WIFI_MODE_FULL_LOW_LATENCY`, alt sürümler için `WIFI_MODE_FULL_HIGH_PERF`. Düşük gecikme modu yalnızca uygulama öndeyken ve ekran açıkken etkindir; arka planda normal Wi-Fi kilidine döner.
+- Bitrate üst ve alt sınırı `RtpSender.parameters.encodings[]` üzerinden ayarlanır (`maxBitrateBps`, `minBitrateBps = 300000`). Başlangıç bitrate'i için public API yoktur; libwebrtc düşük başlayıp probe ile yükselir.
+
 ## Test
 
 - `http://<ip>:<port>/` sayfası tarayıcıda açılmalı ve kendiliğinden bağlanmalı.
 - Chrome/Edge H.264 öncelikli teklif eder; telefon H.264 kodlayamazsa VP8'e düşer.
-- Sayfa altında çözünürlük, fps, bitrate ve tampon süresi görünür.
+- Sayfa altındaki istatistik çubuğu: codec, çözünürlük, fps, Mbps, `RTT`, `tampon` (jitter buffer ms), `enc` (telefonun kare başına encode süresi), `kısıt` (varsa bandwidth/cpu), encoder adı (`libvpx` yazılım, `hardware` donanım).
 
 ## Sınırlar
 
@@ -71,6 +78,6 @@ Telefon kaynağı (telefonu etkiler):
 
 - `MainActivity.kt` — arayüz, izinler, QR kod, yaşam döngüsü
 - `CameraStreamer.kt` — kamera, WebRTC, SDP/ICE, port seçimi, HTTP sunucu kontrolü
-- `HttpServer.kt` — gömülü sayfa, `/offer`, `/close`, `/state`, `/control`
+- `HttpServer.kt` — gömülü sayfa, `/offer`, `/close`, `/state` (ayarlar + telefon stats), `/control`
 - `StreamService.kt`, `StreamManager.kt` — arka planda yayın için ön plan servisi ve bildirim
 - `assets/viewer.html` — tarayıcı izleyicisi

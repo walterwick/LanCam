@@ -15,6 +15,8 @@ import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RTCStatsCollectorCallback
+import org.webrtc.RTCStatsReport
 import org.webrtc.RendererCommon
 import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
@@ -79,6 +81,18 @@ class CameraStreamer(
     @Volatile
     private var previewAttached = true
 
+    @Volatile
+    private var phoneStats: JSONObject? = null
+    private var lastEncFrames = -1L
+    private var lastEncTime = 0.0
+    private val statsRunner = object : Runnable {
+        override fun run() {
+            if (!isStreaming) return
+            pollPhoneStats()
+            mainHandler.postDelayed(this, 1000)
+        }
+    }
+
     fun resolutionLabel(): String = when {
         width >= 1920 -> "1080p"
         width >= 1280 -> "720p"
@@ -96,7 +110,75 @@ class CameraStreamer(
             .put("bitrateBps", bitrateBps)
             .put("camera", if (frontCamera) "front" else "back")
             .put("streaming", isStreaming)
+            .put("stats", phoneStats ?: JSONObject())
     }
+
+    private fun pollPhoneStats() {
+        val pc: PeerConnection = synchronized(lock) { peerConnection } ?: return
+        try {
+            pc.getStats(object : RTCStatsCollectorCallback {
+                override fun onStatsDelivered(report: RTCStatsReport?) {
+                    if (report == null) return
+                    try {
+                        val stats = report.statsMap
+                        val out = JSONObject()
+                        var encoder = ""
+                        var quality = ""
+                        var encodeMs = Double.NaN
+                        var rttMs = Double.NaN
+                        var availBps = Double.NaN
+                        var bestPairScore = -1
+                        for (s in stats.values) {
+                            val m = s.members
+                            when (s.type) {
+                                "outbound-rtp" -> {
+                                    val kind = m["kind"]?.toString() ?: m["mediaType"]?.toString()
+                                    if (kind != "video") continue
+                                    (m["encoderImplementation"] as? String)?.let { if (it.isNotEmpty()) encoder = it }
+                                    (m["qualityLimitationReason"] as? String)?.let { if (it.isNotEmpty()) quality = it }
+                                    val frames = (m["framesEncoded"] as? Number)?.toLong() ?: 0L
+                                    val encTime = (m["totalEncodeTime"] as? Number)?.toDouble() ?: 0.0
+                                    if (lastEncFrames >= 0 && frames > lastEncFrames && encTime >= lastEncTime && encTime > 0.0) {
+                                        encodeMs = (encTime - lastEncTime) * 1000.0 / (frames - lastEncFrames)
+                                    }
+                                    lastEncFrames = frames
+                                    lastEncTime = encTime
+                                }
+                                "candidate-pair" -> {
+                                    val rtt = (m["currentRoundTripTime"] as? Number)?.toDouble() ?: continue
+                                    val nominated = m["nominated"] == true
+                                    val bytesSent = (m["bytesSent"] as? Number)?.toLong() ?: 0L
+                                    val score = when {
+                                        nominated && bytesSent > 0 -> 3
+                                        nominated -> 2
+                                        bytesSent > 0 -> 1
+                                        else -> 0
+                                    }
+                                    if (score > bestPairScore) {
+                                        bestPairScore = score
+                                        rttMs = rtt * 1000.0
+                                        (m["availableOutgoingBitrate"] as? Number)?.let { availBps = it.toDouble() }
+                                    }
+                                }
+                            }
+                        }
+                        if (encoder.isNotEmpty()) out.put("encoder", encoder)
+                        if (!encodeMs.isNaN()) out.put("encodeMs", round1(encodeMs))
+                        if (!rttMs.isNaN()) out.put("rttMs", Math.round(rttMs))
+                        if (!availBps.isNaN()) out.put("availMbps", round1(availBps / 1_000_000.0))
+                        if (quality.isNotEmpty()) out.put("quality", quality)
+                        phoneStats = out
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "stats parse: ${t.message}")
+                    }
+                }
+            })
+        } catch (t: Throwable) {
+            Log.w(TAG, "getStats: ${t.message}")
+        }
+    }
+
+    private fun round1(value: Double): Double = Math.round(value * 10.0) / 10.0
 
     fun applyControl(request: JSONObject): JSONObject {
         var sourceChanged = false
@@ -245,6 +327,7 @@ class CameraStreamer(
             isStreaming = true
             listener.onServerReady("http://$ip:$boundPort")
             listener.onStatus("Hazır. Tarayıcıdan adresi aç.")
+            mainHandler.postDelayed(statsRunner, 1000)
             listener.onStreamingChanged(true)
         } catch (t: Throwable) {
             Log.e(TAG, "start failed", t)
@@ -338,6 +421,10 @@ class CameraStreamer(
     }
 
     private fun cleanup() {
+        mainHandler.removeCallbacks(statsRunner)
+        phoneStats = null
+        lastEncFrames = -1L
+        lastEncTime = 0.0
         try {
             httpServer?.stop()
         } catch (t: Throwable) {

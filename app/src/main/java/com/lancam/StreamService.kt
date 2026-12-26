@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -30,6 +31,8 @@ class StreamService : Service() {
             }
         }
     }
+
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -63,6 +66,7 @@ class StreamService : Service() {
             return START_NOT_STICKY
         }
 
+        acquireWifiLock()
         val notification = buildNotification(StreamManager.url)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
@@ -80,7 +84,38 @@ class StreamService : Service() {
     }
 
     override fun onDestroy() {
+        releaseWifiLock()
         super.onDestroy()
+    }
+
+    private fun acquireWifiLock() {
+        if (wifiLock?.isHeld == true) return
+        try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            val lock = wifi.createWifiLock(mode, "LanCam:stream").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            wifiLock = lock
+            Log.i("LanCam", "wifi lock acquired: mode=$mode")
+        } catch (t: Throwable) {
+            Log.w("LanCam", "wifi lock: ${t.message}")
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            wifiLock?.release()
+        } catch (t: Throwable) {
+            Log.w("LanCam", "wifi unlock: ${t.message}")
+        }
+        wifiLock = null
     }
 
     private fun stopForegroundCompat() {

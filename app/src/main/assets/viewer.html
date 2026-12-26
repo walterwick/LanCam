@@ -117,7 +117,8 @@
   #stats {
     padding: 7px 12px; border-radius: 10px; font-size: 12px; font-family: ui-monospace, Consolas, monospace;
     color: #cfe0f2; background: var(--panel); border: 1px solid var(--border);
-    letter-spacing: .2px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+    letter-spacing: .2px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
+    max-width: 100%; min-width: 0;
   }
   #stats.hidden { display: none; }
   #hint {
@@ -382,7 +383,10 @@
   let prefH264 = true;
   let streamLive = false;
 
-  const stats = { codec: "", width: 0, height: 0, fps: 0, mbps: 0, bufferMs: 0 };
+  const stats = {
+    codec: "", width: 0, height: 0, fps: 0, mbps: 0, bufferMs: 0,
+    rttMs: 0, encodeMs: 0, encoder: "", quality: ""
+  };
   let lastBytes = 0;
   let lastFrames = 0;
   let lastStatsTime = 0;
@@ -434,6 +438,10 @@
     lastBytes = 0;
     lastFrames = 0;
     lastStatsTime = 0;
+    stats.rttMs = 0;
+    stats.encodeMs = 0;
+    stats.encoder = "";
+    stats.quality = "";
   }
 
   function scheduleReconnect(delay) {
@@ -536,6 +544,14 @@
       if (!response.ok) throw new Error("HTTP " + response.status);
       const answer = await response.json();
       await localPc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+      // Ask the browser to keep the playout buffer as small as possible.
+      try {
+        const receiver = localPc.getReceivers()[0];
+        if (receiver) {
+          if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 0;
+          if ("playoutDelayHint" in receiver) receiver.playoutDelayHint = 0;
+        }
+      } catch (e) {}
     } catch (e) {
       console.warn("offer failed", e);
       if (pc !== localPc) return;
@@ -602,6 +618,33 @@
       if (inbound.jitterBufferDelay && inbound.jitterBufferEmittedCount) {
         stats.bufferMs = Math.round(inbound.jitterBufferDelay / inbound.jitterBufferEmittedCount * 1000);
       }
+
+      // RTT from the selected ICE candidate pair.
+      let rttMs = 0;
+      report.forEach(function (s) {
+        if (s.type !== "candidate-pair") return;
+        if (typeof s.currentRoundTripTime !== "number") return;
+        const usable = s.nominated === true || s.state === "succeeded" || (s.bytesSent || 0) > 0;
+        if (usable) rttMs = Math.round(s.currentRoundTripTime * 1000);
+      });
+      stats.rttMs = rttMs;
+
+      // Encoder implementation and encode time come from the phone's sender stats.
+      let phone = null;
+      try {
+        const res = await fetch("/state", { cache: "no-store" });
+        if (res.ok) {
+          const st = await res.json();
+          phone = st && st.stats;
+        }
+      } catch (e) {}
+      if (pc !== localPc) return;
+      if (phone) {
+        if (!stats.rttMs && typeof phone.rttMs === "number") stats.rttMs = phone.rttMs;
+        stats.encodeMs = typeof phone.encodeMs === "number" ? phone.encodeMs : 0;
+        stats.encoder = typeof phone.encoder === "string" ? phone.encoder : "";
+        stats.quality = typeof phone.quality === "string" ? phone.quality : "";
+      }
       renderStats();
     } catch (e) {}
   }
@@ -613,7 +656,11 @@
     parts.push(stats.width + "\u00D7" + stats.height);
     if (stats.fps > 0) parts.push(stats.fps.toFixed(stats.fps < 10 ? 1 : 0) + " fps");
     if (stats.mbps > 0) parts.push(stats.mbps.toFixed(1) + " Mbps");
-    if (stats.bufferMs > 0) parts.push(stats.bufferMs + " ms");
+    if (stats.rttMs > 0) parts.push("RTT " + stats.rttMs + " ms");
+    if (stats.bufferMs > 0) parts.push("tampon " + stats.bufferMs + " ms");
+    if (stats.encodeMs > 0) parts.push("enc " + stats.encodeMs.toFixed(1) + " ms");
+    if (stats.quality && stats.quality !== "none") parts.push("kısıt: " + stats.quality);
+    if (stats.encoder) parts.push(stats.encoder);
     statsEl.textContent = parts.join(" \u00B7 ");
     statsEl.classList.remove("hidden");
   }
