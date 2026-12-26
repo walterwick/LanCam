@@ -1,0 +1,16 @@
+# Gradle / Android build output
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+
+# Built APK artifacts
+*.apk
+*.apk.idsig
+
+# OS / editor
+.DS_Store
+Thumbs.db

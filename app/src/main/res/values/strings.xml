@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LanCam</string>
+    <string name="notification_channel_name">Yayın</string>
+    <string name="notification_channel_desc">LanCam yayını sürerken gösterilen bildirim</string>
+    <string name="notification_title">LanCam yayında</string>
+    <string name="notification_text_idle">Kamera paylaşılıyor</string>
+    <string name="notification_stop">Durdur</string>
+</resources>

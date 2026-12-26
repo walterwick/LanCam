@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05080f">
+<title>LanCam</title>
+<style>
+  :root {
+    --bg: #05080f;
+    --panel: rgba(10, 18, 30, .82);
+    --panel-solid: rgba(8, 15, 26, .97);
+    --border: rgba(125, 165, 205, .18);
+    --text: #eaf2fb;
+    --muted: #8ca3bc;
+    --accent: #2dd4bf;
+    --accent-dark: rgba(15, 61, 58, .9);
+    --live: #34d399;
+    --warn: #fbbf24;
+    --danger: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%; margin: 0; overflow: hidden;
+    background: radial-gradient(1200px 800px at 50% 40%, #0a1322 0%, #05080f 70%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body.idle { cursor: none; }
+  #video {
+    position: fixed; top: 50%; left: 50%;
+    width: 100vw; height: 100vh; width: 100dvw; height: 100dvh;
+    object-fit: contain; background: #000; display: block;
+    transform: translate(-50%, -50%);
+    touch-action: none;
+    will-change: transform;
+  }
+  body.rot-odd #video { width: 100vh; height: 100vw; width: 100dvh; height: 100dvw; }
+
+  .overlay { transition: opacity .35s ease; }
+  body.idle .overlay { opacity: 0; pointer-events: none; }
+
+  #topbar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px;
+    padding: calc(12px + env(safe-area-inset-top)) 16px 28px 16px;
+    background: linear-gradient(180deg, rgba(3, 7, 15, .88) 0%, rgba(3, 7, 15, 0) 100%);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand svg { width: 22px; height: 22px; color: var(--accent); }
+  .brand .name { font-size: 18px; font-weight: 800; letter-spacing: .3px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    border: 1px solid var(--border); background: var(--panel); color: var(--muted);
+    transition: color .25s, border-color .25s, background .25s;
+  }
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  body[data-state="live"] .badge { color: #6ee7b7; border-color: rgba(52, 211, 153, .4); background: rgba(6, 50, 42, .62); }
+  body[data-state="live"] .badge .dot { background: var(--live); animation: pulse 2s infinite; }
+  body[data-state="connecting"] .badge { color: #fcd34d; border-color: rgba(251, 191, 36, .35); background: rgba(58, 42, 8, .55); }
+  body[data-state="connecting"] .badge .dot { animation: blink 1s infinite; }
+  body[data-state="error"] .badge { color: #fda4af; border-color: rgba(251, 113, 133, .4); background: rgba(62, 14, 26, .6); }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, .55); }
+    70% { box-shadow: 0 0 0 8px rgba(52, 211, 153, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+  }
+  @keyframes blink { 50% { opacity: .25; } }
+  .spacer { flex: 1; }
+  .icon-btn {
+    width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0;
+    transition: background .2s, border-color .2s, color .2s;
+    flex: 0 0 auto;
+  }
+  .icon-btn:hover { background: rgba(30, 48, 72, .9); border-color: rgba(125, 165, 205, .35); }
+  .icon-btn.active { color: var(--accent); border-color: rgba(45, 212, 191, .45); background: var(--accent-dark); }
+  .icon-btn svg { width: 20px; height: 20px; fill: currentColor; }
+
+  #center {
+    position: fixed; inset: 0; z-index: 9;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+    pointer-events: none;
+  }
+  #center.hidden { display: none; }
+  #center .card {
+    width: min(400px, 100%); padding: 28px 24px; text-align: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 22px;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    pointer-events: auto; box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  }
+  .spinner {
+    width: 44px; height: 44px; margin: 0 auto 16px; border-radius: 50%;
+    border: 3px solid rgba(45, 212, 191, .18); border-top-color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  #center.error .spinner { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #center .title { font-size: 17px; font-weight: 700; }
+  #center .detail { margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .retry {
+    display: none; margin: 18px auto 0; padding: 11px 24px; border: 0; border-radius: 12px;
+    background: var(--accent); color: #04201c; font-size: 14px; font-weight: 800; cursor: pointer;
+  }
+  #center.error .retry { display: inline-block; }
+
+  #bottombar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    display: flex; align-items: flex-end; padding: 28px 16px calc(14px + env(safe-area-inset-bottom)) 16px;
+    background: linear-gradient(0deg, rgba(3, 7, 15, .82) 0%, rgba(3, 7, 15, 0) 100%);
+    pointer-events: none;
+  }
+  #stats {
+    padding: 7px 12px; border-radius: 10px; font-size: 12px; font-family: ui-monospace, Consolas, monospace;
+    color: #cfe0f2; background: var(--panel); border: 1px solid var(--border);
+    letter-spacing: .2px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  }
+  #stats.hidden { display: none; }
+  #hint {
+    margin-left: auto; font-size: 11.5px; color: rgba(190, 210, 230, .55); white-space: nowrap;
+  }
+  @media (max-width: 560px) {
+    #hint { display: none; }
+    .brand .name { font-size: 16px; }
+    #stats { font-size: 11px; }
+  }
+
+  /* Settings panel */
+  #backdrop {
+    position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .5);
+    opacity: 1; transition: opacity .25s ease;
+  }
+  #backdrop.hidden { opacity: 0; pointer-events: none; display: block; }
+  #panel {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 21;
+    width: min(360px, 100vw);
+    display: flex; flex-direction: column;
+    background: var(--panel-solid); border-left: 1px solid var(--border);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    transform: translateX(102%); transition: transform .28s cubic-bezier(.2, .8, .2, 1);
+    box-shadow: -24px 0 60px rgba(0, 0, 0, .5);
+  }
+  body.panel-open #panel { transform: translateX(0); }
+  #panel.hidden-init { visibility: hidden; }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: calc(14px + env(safe-area-inset-top)) 16px 12px 18px;
+    border-bottom: 1px solid var(--border); font-size: 17px; font-weight: 800;
+  }
+  .panel-body {
+    flex: 1; overflow-y: auto; padding: 6px 18px calc(24px + env(safe-area-inset-bottom)) 18px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .panel-body section { padding: 14px 0 16px; border-bottom: 1px solid rgba(125, 165, 205, .12); }
+  .panel-body section:last-child { border-bottom: 0; }
+  .panel-body h3 {
+    margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .12em;
+    color: var(--muted); font-weight: 800;
+  }
+  .panel-body .sub { margin: 0 0 12px; font-size: 11.5px; color: rgba(140, 163, 188, .8); line-height: 1.45; }
+  .field { margin-top: 14px; }
+  .field:first-of-type { margin-top: 8px; }
+  .field-label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 13px; color: #cfe0f2; margin-bottom: 8px; font-weight: 600;
+  }
+  .val { font-size: 12px; color: var(--accent); font-family: ui-monospace, Consolas, monospace; font-weight: 700; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row .seg { flex: 0 0 auto; }
+  .seg {
+    padding: 9px 14px; border-radius: 11px; border: 1px solid var(--border);
+    background: rgba(22, 38, 61, .9); color: var(--text); font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: background .2s, border-color .2s, color .2s;
+    font-family: inherit;
+  }
+  .seg:hover { border-color: rgba(125, 165, 205, .45); }
+  .seg.active { background: var(--accent-dark); border-color: rgba(45, 212, 191, .5); color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips .seg { flex: 1 1 auto; min-width: 64px; padding: 9px 10px; text-align: center; }
+  input[type="range"] {
+    flex: 1; min-width: 0; accent-color: var(--accent); height: 24px; cursor: pointer;
+  }
+  .phone-msg { min-height: 18px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .phone-msg.err { color: var(--danger); }
+  .phone-msg.ok { color: var(--live); }
+  .reset-btn {
+    margin-top: 14px; width: 100%; padding: 11px; border-radius: 12px; cursor: pointer;
+    border: 1px solid var(--border); background: rgba(22, 38, 61, .6); color: #cfe0f2;
+    font-size: 13px; font-weight: 700; font-family: inherit;
+  }
+  .reset-btn:hover { border-color: rgba(125, 165, 205, .45); }
+</style>
+</head>
+<body data-state="connecting">
+
+<video id="video" autoplay playsinline muted></video>
+
+<header id="topbar" class="overlay">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/>
+    </svg>
+    <span class="name">LanCam</span>
+  </div>
+  <span class="badge" id="liveBadge"><span class="dot"></span><span id="liveText">Bağlanıyor</span></span>
+  <span class="spacer"></span>
+  <button id="reconnectBtn" class="icon-btn" title="Yeniden bağlan (R)" aria-label="Yeniden bağlan">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+    </svg>
+  </button>
+  <button id="fsBtn" class="icon-btn" title="Tam ekran (F)" aria-label="Tam ekran">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+    </svg>
+  </button>
+  <button id="settingsBtn" class="icon-btn" title="Ayarlar (S)" aria-label="Ayarlar">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
+    </svg>
+  </button>
+</header>
+
+<div id="center">
+  <div class="card">
+    <div class="spinner"></div>
+    <div class="title" id="centerTitle">Telefona bağlanılıyor…</div>
+    <div class="detail" id="centerDetail">Telefon ve bu cihaz aynı Wi-Fi ağında olmalı.</div>
+    <button class="retry" id="retryBtn">Tekrar dene</button>
+  </div>
+</div>
+
+<footer id="bottombar" class="overlay">
+  <div id="stats" class="hidden"></div>
+  <div id="hint">F: tam ekran · S: ayarlar · R: yeniden bağlan</div>
+</footer>
+
+<div id="backdrop" class="hidden"></div>
+<aside id="panel" aria-hidden="true">
+  <div class="panel-head">
+    <span>Ayarlar</span>
+    <button id="closePanelBtn" class="icon-btn" title="Kapat (Esc)" aria-label="Kapat">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.3 19.71 2.88 18.3 9.17 12 2.88 5.71 4.3 4.29l6.29 6.3 6.3-6.3z"/>
+      </svg>
+    </button>
+  </div>
+  <div class="panel-body">
+    <section>
+      <h3>Görüntü</h3>
+      <p class="sub">Bu ayarlar sadece bu tarayıcıyı etkiler. Fare tekeri veya iki parmakla yakınlaştır, sürükleyerek kaydır.</p>
+
+      <div class="field">
+        <div class="field-label"><span>Yakınlaştırma</span><span class="val" id="zoomVal">1.0×</span></div>
+        <div class="row">
+          <button class="seg" id="zoomOutBtn" aria-label="Uzaklaştır">−</button>
+          <input id="zoomRange" type="range" min="1" max="4" step="0.05" value="1">
+          <button class="seg" id="zoomInBtn" aria-label="Yakınlaştır">+</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>Döndürme</span><span class="val" id="rotateVal">0°</span></div>
+        <div class="row">
+          <button class="seg" id="rotateBtn" style="flex:1">90° döndür</button>
+          <button class="seg" id="resetViewBtn" style="flex:1">Sıfırla</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>Ayna</span></div>
+        <div class="chips">
+          <button class="seg" id="mirrorXBtn">Yatay ayna</button>
+          <button class="seg" id="mirrorYBtn">Dikey ayna</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>Yerleşim</span></div>
+        <div class="chips">
+          <button class="seg active" id="fitContainBtn">Sığdır</button>
+          <button class="seg" id="fitCoverBtn">Doldur</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3>Telefon kaynağı</h3>
+      <p class="sub">Bu ayarlar telefonu etkiler. Çözünürlük veya kamera değişince görüntü kısa süre donabilir. Çözünürlük değişince bitrate varsayılan değere döner.</p>
+
+      <div class="field">
+        <div class="field-label"><span>Çözünürlük</span></div>
+        <div class="chips" id="resChips">
+          <button class="seg" data-value="480p">480p</button>
+          <button class="seg" data-value="720p">720p</button>
+          <button class="seg" data-value="1080p">1080p</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>Bitrate</span><span class="val" id="bitrateVal"></span></div>
+        <div class="chips" id="bitrateChips">
+          <button class="seg" data-bps="1000000">1</button>
+          <button class="seg" data-bps="2000000">2</button>
+          <button class="seg" data-bps="4000000">4</button>
+          <button class="seg" data-bps="6000000">6</button>
+          <button class="seg" data-bps="8000000">8</button>
+          <button class="seg" data-bps="12000000">12</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>Kamera</span></div>
+        <div class="chips" id="camChips">
+          <button class="seg" data-value="back">Arka</button>
+          <button class="seg" data-value="front">Ön</button>
+        </div>
+      </div>
+
+      <div id="phoneMsg" class="phone-msg"></div>
+    </section>
+  </div>
+</aside>
+
+<script>
+(function () {
+  "use strict";
+
+  const body = document.body;
+  const video = document.getElementById("video");
+  const center = document.getElementById("center");
+  const centerTitle = document.getElementById("centerTitle");
+  const centerDetail = document.getElementById("centerDetail");
+  const liveText = document.getElementById("liveText");
+  const statsEl = document.getElementById("stats");
+  const retryBtn = document.getElementById("retryBtn");
+  const reconnectBtn = document.getElementById("reconnectBtn");
+  const fsBtn = document.getElementById("fsBtn");
+  const settingsBtn = document.getElementById("settingsBtn");
+  const backdrop = document.getElementById("backdrop");
+  const panel = document.getElementById("panel");
+  const closePanelBtn = document.getElementById("closePanelBtn");
+
+  const zoomRange = document.getElementById("zoomRange");
+  const zoomVal = document.getElementById("zoomVal");
+  const zoomInBtn = document.getElementById("zoomInBtn");
+  const zoomOutBtn = document.getElementById("zoomOutBtn");
+  const rotateBtn = document.getElementById("rotateBtn");
+  const rotateVal = document.getElementById("rotateVal");
+  const resetViewBtn = document.getElementById("resetViewBtn");
+  const mirrorXBtn = document.getElementById("mirrorXBtn");
+  const mirrorYBtn = document.getElementById("mirrorYBtn");
+  const fitContainBtn = document.getElementById("fitContainBtn");
+  const fitCoverBtn = document.getElementById("fitCoverBtn");
+  const resChips = document.getElementById("resChips");
+  const bitrateChips = document.getElementById("bitrateChips");
+  const camChips = document.getElementById("camChips");
+  const bitrateVal = document.getElementById("bitrateVal");
+  const phoneMsgEl = document.getElementById("phoneMsg");
+
+  /* ---------------- Connection state ---------------- */
+
+  let pc = null;
+  let retryTimer = null;
+  let watchdogTimer = null;
+  let hideTimer = null;
+  let statsTimer = null;
+  let state = "connecting";
+  let prefH264 = true;
+  let streamLive = false;
+
+  const stats = { codec: "", width: 0, height: 0, fps: 0, mbps: 0, bufferMs: 0 };
+  let lastBytes = 0;
+  let lastFrames = 0;
+  let lastStatsTime = 0;
+
+  function setState(next, title, detail) {
+    state = next;
+    body.dataset.state = next;
+    if (next === "live") {
+      liveText.textContent = "Canlı";
+      center.classList.add("hidden");
+      clearTimeout(watchdogTimer);
+      showChrome();
+    } else {
+      liveText.textContent = next === "error" ? "Bağlantı yok" : "Bağlanıyor";
+      center.classList.remove("hidden");
+      center.classList.toggle("error", next === "error");
+      if (title) centerTitle.textContent = title;
+      if (detail !== undefined) centerDetail.textContent = detail;
+      body.classList.remove("idle");
+    }
+  }
+
+  function showChrome() {
+    if (state !== "live") return;
+    body.classList.remove("idle");
+    clearTimeout(hideTimer);
+    if (body.classList.contains("panel-open")) return;
+    hideTimer = setTimeout(function () {
+      if (state === "live" && !body.classList.contains("panel-open")) body.classList.add("idle");
+    }, 3500);
+  }
+
+  function teardown() {
+    clearTimeout(retryTimer);
+    clearTimeout(watchdogTimer);
+    retryTimer = null;
+    watchdogTimer = null;
+    streamLive = false;
+    const old = pc;
+    pc = null;
+    if (old) {
+      old.ontrack = null;
+      old.onconnectionstatechange = null;
+      old.oniceconnectionstatechange = null;
+      try { old.close(); } catch (e) {}
+    }
+    video.srcObject = null;
+    statsEl.classList.add("hidden");
+    lastBytes = 0;
+    lastFrames = 0;
+    lastStatsTime = 0;
+  }
+
+  function scheduleReconnect(delay) {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () { connect(); }, delay);
+  }
+
+  function waitIce(connection, ms) {
+    return new Promise(function (resolve) {
+      if (connection.iceGatheringState === "complete") { resolve(); return; }
+      let done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        connection.removeEventListener("icegatheringstatechange", onChange);
+        clearTimeout(timer);
+        resolve();
+      }
+      function onChange() {
+        if (connection.iceGatheringState === "complete") finish();
+      }
+      connection.addEventListener("icegatheringstatechange", onChange);
+      const timer = setTimeout(finish, ms);
+    });
+  }
+
+  function applyCodecPreference(connection) {
+    if (!prefH264) return;
+    try {
+      const transceiver = connection.getTransceivers()[0];
+      const caps = RTCRtpReceiver.getCapabilities("video");
+      if (!transceiver || !transceiver.setCodecPreferences || !caps) return;
+      const codecs = caps.codecs || [];
+      const h264 = codecs.filter(function (c) { return /h264/i.test(c.mimeType); });
+      const rest = codecs.filter(function (c) { return !/h264/i.test(c.mimeType); });
+      if (!h264.length) return;
+      // Offer H.264 first but keep the other codecs in the list so the phone
+      // can still answer with VP8/VP9 when it has no H.264 encoder.
+      transceiver.setCodecPreferences(h264.concat(rest));
+    } catch (e) {
+      console.warn("codec preference", e);
+    }
+  }
+
+  function fail(message) {
+    setState("error", "Telefona bağlanılamadı", message);
+    scheduleReconnect(2200);
+  }
+
+  async function connect() {
+    await teardown();
+    setState("connecting", "Telefona bağlanılıyor…", "Telefon ve bu cihaz aynı Wi-Fi ağında olmalı.");
+    clearInterval(statsTimer);
+
+    const localPc = new RTCPeerConnection({ iceServers: [], bundlePolicy: "max-bundle" });
+    pc = localPc;
+
+    localPc.addTransceiver("video", { direction: "recvonly" });
+    applyCodecPreference(localPc);
+
+    localPc.ontrack = function (event) {
+      if (pc !== localPc) return;
+      const stream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([event.track]);
+      video.srcObject = stream;
+      const played = video.play();
+      if (played && played.catch) played.catch(function () {});
+    };
+
+    localPc.onconnectionstatechange = function () {
+      if (pc !== localPc) return;
+      const s = localPc.connectionState;
+      if (s === "connected") {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      } else if (s === "failed" || s === "closed") {
+        scheduleReconnect(700);
+      } else if (s === "disconnected") {
+        // "disconnected" can be transient (Wi-Fi hiccup, CPU spike); give it time to recover.
+        scheduleReconnect(3000);
+      }
+    };
+
+    localPc.oniceconnectionstatechange = function () {
+      if (pc !== localPc) return;
+      if (localPc.iceConnectionState === "failed") scheduleReconnect(700);
+    };
+
+    let offer;
+    try {
+      offer = await localPc.createOffer();
+      await localPc.setLocalDescription(offer);
+      await waitIce(localPc, 1000);
+      if (pc !== localPc) return;
+      const response = await fetch("/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sdp: localPc.localDescription.sdp })
+      });
+      if (pc !== localPc) return;
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const answer = await response.json();
+      await localPc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+    } catch (e) {
+      console.warn("offer failed", e);
+      if (pc !== localPc) return;
+      fail("Telefon yanıt vermiyor. Aynı Wi-Fi ağında olduğundan emin ol.");
+      return;
+    }
+    if (pc !== localPc) return;
+
+    clearTimeout(watchdogTimer);
+    watchdogTimer = setTimeout(function () {
+      if (pc !== localPc) return;
+      if (video.videoWidth > 0 && video.videoHeight > 0) return;
+      if (prefH264) {
+        prefH264 = false;
+        connect();
+      } else {
+        fail("Video akışı gelmiyor.");
+      }
+    }, 6000);
+
+    clearInterval(statsTimer);
+    statsTimer = setInterval(pollStats, 1000);
+  }
+
+  async function pollStats() {
+    const localPc = pc;
+    if (!localPc) return;
+
+    if (video.videoWidth > 0 && video.videoHeight > 0 && !streamLive) {
+      streamLive = true;
+      setState("live");
+    }
+
+    try {
+      const report = await localPc.getStats();
+      if (pc !== localPc) return;
+      let inbound = null;
+      report.forEach(function (s) {
+        if (s.type === "inbound-rtp" && (s.kind === "video" || s.mediaType === "video") && !s.isRemote) {
+          inbound = s;
+        }
+      });
+      if (!inbound) return;
+
+      const now = performance.now();
+      const bytes = inbound.bytesReceived || 0;
+      const frames = inbound.framesDecoded || 0;
+      if (lastStatsTime > 0 && now > lastStatsTime) {
+        const dt = (now - lastStatsTime) / 1000;
+        stats.mbps = Math.max(0, (bytes - lastBytes) * 8 / dt / 1e6);
+        stats.fps = Math.max(0, (frames - lastFrames) / dt);
+      }
+      lastBytes = bytes;
+      lastFrames = frames;
+      lastStatsTime = now;
+
+      stats.width = inbound.frameWidth || video.videoWidth || 0;
+      stats.height = inbound.frameHeight || video.videoHeight || 0;
+
+      const codecStat = inbound.codecId ? report.get(inbound.codecId) : null;
+      if (codecStat && codecStat.mimeType) {
+        stats.codec = codecStat.mimeType.split("/")[1] || "";
+      }
+      if (inbound.jitterBufferDelay && inbound.jitterBufferEmittedCount) {
+        stats.bufferMs = Math.round(inbound.jitterBufferDelay / inbound.jitterBufferEmittedCount * 1000);
+      }
+      renderStats();
+    } catch (e) {}
+  }
+
+  function renderStats() {
+    if (!stats.width || !stats.height) return;
+    const parts = [];
+    if (stats.codec) parts.push(stats.codec);
+    parts.push(stats.width + "\u00D7" + stats.height);
+    if (stats.fps > 0) parts.push(stats.fps.toFixed(stats.fps < 10 ? 1 : 0) + " fps");
+    if (stats.mbps > 0) parts.push(stats.mbps.toFixed(1) + " Mbps");
+    if (stats.bufferMs > 0) parts.push(stats.bufferMs + " ms");
+    statsEl.textContent = parts.join(" \u00B7 ");
+    statsEl.classList.remove("hidden");
+  }
+
+  function reconnectNow() {
+    prefH264 = true;
+    connect();
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(function () {});
+    } else if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(function () {});
+    }
+  }
+
+  retryBtn.addEventListener("click", reconnectNow);
+  reconnectBtn.addEventListener("click", reconnectNow);
+  fsBtn.addEventListener("click", toggleFullscreen);
+  video.addEventListener("dblclick", toggleFullscreen);
+
+  window.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") {
+      if (body.classList.contains("panel-open")) closePanel();
+      return;
+    }
+    if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+    if (event.key === "f" || event.key === "F") toggleFullscreen();
+    else if (event.key === "r" || event.key === "R") reconnectNow();
+    else if (event.key === "s" || event.key === "S") {
+      if (body.classList.contains("panel-open")) closePanel(); else openPanel();
+    }
+  });
+
+  document.addEventListener("mousemove", showChrome);
+  document.addEventListener("pointerdown", showChrome, { passive: true });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) return;
+    if (pc && (pc.connectionState === "failed" || pc.connectionState === "disconnected" || pc.connectionState === "closed")) {
+      scheduleReconnect(0);
+    }
+  });
+
+  window.addEventListener("pagehide", function () {
+    try {
+      fetch("/close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        keepalive: true
+      }).catch(function () {});
+    } catch (e) {}
+  });
+
+  video.addEventListener("playing", function () {
+    if (video.videoWidth > 0 && video.videoHeight > 0 && !streamLive) {
+      streamLive = true;
+      setState("live");
+    }
+  });
+
+  /* ---------------- Local view settings ---------------- */
+
+  const VIEW_KEY = "lancam-view";
+  const view = { zoom: 1, panX: 0, panY: 0, rotation: 0, mirrorX: false, mirrorY: false, fit: "contain" };
+
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+  function loadView() {
+    try {
+      const raw = localStorage.getItem(VIEW_KEY);
+      if (!raw) return;
+      const v = JSON.parse(raw);
+      if (typeof v.zoom === "number") view.zoom = clamp(v.zoom, 1, 4);
+      if (typeof v.panX === "number") view.panX = v.panX;
+      if (typeof v.panY === "number") view.panY = v.panY;
+      if (typeof v.rotation === "number") view.rotation = ((Math.round(v.rotation / 90) * 90) % 360 + 360) % 360;
+      view.mirrorX = !!v.mirrorX;
+      view.mirrorY = !!v.mirrorY;
+      view.fit = v.fit === "cover" ? "cover" : "contain";
+      if (view.zoom <= 1) { view.zoom = 1; view.panX = 0; view.panY = 0; }
+    } catch (e) {}
+  }
+
+  function saveView() {
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch (e) {}
+  }
+
+  function applyView() {
+    const odd = (view.rotation % 180) !== 0;
+    body.classList.toggle("rot-odd", odd);
+    video.style.transform =
+      "translate(-50%, -50%) translate(" + view.panX.toFixed(1) + "px, " + view.panY.toFixed(1) + "px)" +
+      " scale(" + view.zoom.toFixed(3) + ")" +
+      " scaleX(" + (view.mirrorX ? -1 : 1) + ") scaleY(" + (view.mirrorY ? -1 : 1) + ")" +
+      " rotate(" + view.rotation + "deg)";
+    video.style.objectFit = view.fit;
+    zoomRange.value = String(view.zoom);
+    zoomVal.textContent = view.zoom.toFixed(1) + "\u00D7";
+    rotateVal.textContent = view.rotation + "\u00B0";
+    mirrorXBtn.classList.toggle("active", view.mirrorX);
+    mirrorYBtn.classList.toggle("active", view.mirrorY);
+    fitContainBtn.classList.toggle("active", view.fit === "contain");
+    fitCoverBtn.classList.toggle("active", view.fit === "cover");
+  }
+
+  function setZoom(z) {
+    view.zoom = clamp(Math.round(z * 100) / 100, 1, 4);
+    if (view.zoom <= 1.001) {
+      view.zoom = 1;
+      view.panX = 0;
+      view.panY = 0;
+    }
+    applyView();
+    saveView();
+  }
+
+  zoomRange.addEventListener("input", function () { setZoom(parseFloat(zoomRange.value)); });
+  zoomInBtn.addEventListener("click", function () { setZoom(view.zoom + 0.25); });
+  zoomOutBtn.addEventListener("click", function () { setZoom(view.zoom - 0.25); });
+  rotateBtn.addEventListener("click", function () {
+    view.rotation = (view.rotation + 90) % 360;
+    view.panX = 0;
+    view.panY = 0;
+    applyView();
+    saveView();
+  });
+  resetViewBtn.addEventListener("click", function () {
+    view.zoom = 1; view.panX = 0; view.panY = 0; view.rotation = 0;
+    view.mirrorX = false; view.mirrorY = false; view.fit = "contain";
+    applyView();
+    saveView();
+  });
+  mirrorXBtn.addEventListener("click", function () {
+    view.mirrorX = !view.mirrorX;
+    applyView();
+    saveView();
+  });
+  mirrorYBtn.addEventListener("click", function () {
+    view.mirrorY = !view.mirrorY;
+    applyView();
+    saveView();
+  });
+  fitContainBtn.addEventListener("click", function () {
+    view.fit = "contain";
+    applyView();
+    saveView();
+  });
+  fitCoverBtn.addEventListener("click", function () {
+    view.fit = "cover";
+    applyView();
+    saveView();
+  });
+
+  /* Pointer gestures on video: drag to pan (when zoomed), pinch to zoom, wheel to zoom */
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+
+  video.addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { video.setPointerCapture(e.pointerId); } catch (err) {}
+    if (pointers.size === 1) {
+      drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, panX: view.panX, panY: view.panY, moved: false };
+      pinch = null;
+    } else if (pointers.size === 2) {
+      drag = null;
+      const pts = Array.from(pointers.values());
+      pinch = {
+        dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
+        zoom: view.zoom
+      };
+    }
+  });
+
+  video.addEventListener("pointermove", function (e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) {
+      const pts = Array.from(pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+      setZoom(pinch.zoom * dist / pinch.dist);
+      return;
+    }
+    if (drag && drag.id === e.pointerId && view.zoom > 1.01) {
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (!drag.moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) drag.moved = true;
+      if (drag.moved) {
+        view.panX = drag.panX + dx;
+        view.panY = drag.panY + dy;
+        applyView();
+      }
+    }
+  });
+
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    if (drag && drag.id === e.pointerId) {
+      if (drag.moved) saveView();
+      drag = null;
+    }
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+  }
+  video.addEventListener("pointerup", endPointer);
+  video.addEventListener("pointercancel", endPointer);
+
+  video.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    setZoom(view.zoom * Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+
+  /* ---------------- Settings panel ---------------- */
+
+  function openPanel() {
+    body.classList.add("panel-open");
+    backdrop.classList.remove("hidden");
+    panel.setAttribute("aria-hidden", "false");
+    settingsBtn.classList.add("active");
+    body.classList.remove("idle");
+    clearTimeout(hideTimer);
+    fetchPhoneState();
+  }
+
+  function closePanel() {
+    body.classList.remove("panel-open");
+    backdrop.classList.add("hidden");
+    panel.setAttribute("aria-hidden", "true");
+    settingsBtn.classList.remove("active");
+    showChrome();
+  }
+
+  settingsBtn.addEventListener("click", function () {
+    if (body.classList.contains("panel-open")) closePanel(); else openPanel();
+  });
+  closePanelBtn.addEventListener("click", closePanel);
+  backdrop.addEventListener("click", closePanel);
+
+  /* ---------------- Phone-side settings ---------------- */
+
+  let phoneState = null;
+  let phoneBusy = false;
+  let msgTimer = null;
+
+  function phoneMsg(text, kind) {
+    clearTimeout(msgTimer);
+    phoneMsgEl.textContent = text || "";
+    phoneMsgEl.className = "phone-msg" + (kind ? " " + kind : "");
+    if (text) {
+      msgTimer = setTimeout(function () {
+        if (phoneMsgEl.textContent === text) {
+          phoneMsgEl.textContent = "";
+          phoneMsgEl.className = "phone-msg";
+        }
+      }, 2600);
+    }
+  }
+
+  function renderPhoneState() {
+    if (!phoneState) return;
+    const res = phoneState.resolution;
+    resChips.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.value === res);
+    });
+    const bps = phoneState.bitrateBps || 0;
+    bitrateVal.textContent = bps > 0 ? (bps / 1000000).toFixed(bps % 1000000 === 0 ? 0 : 1) + " Mbps" : "";
+    bitrateChips.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", Number(b.dataset.bps) === bps);
+    });
+    const cam = phoneState.camera;
+    camChips.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.value === cam);
+    });
+  }
+
+  async function fetchPhoneState() {
+    try {
+      const r = await fetch("/state", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      phoneState = await r.json();
+      renderPhoneState();
+    } catch (e) {
+      phoneMsg("Telefon durumu alınamadı.", "err");
+    }
+  }
+
+  async function setPhone(patch) {
+    if (phoneBusy) return;
+    phoneBusy = true;
+    phoneMsg("Uygulanıyor…");
+    try {
+      const r = await fetch("/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch)
+      });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      phoneState = await r.json();
+      renderPhoneState();
+      phoneMsg("Uygulandı.", "ok");
+    } catch (e) {
+      phoneMsg("Telefon yanıt vermiyor.", "err");
+    } finally {
+      phoneBusy = false;
+    }
+  }
+
+  resChips.addEventListener("click", function (e) {
+    const btn = e.target.closest("button[data-value]");
+    if (!btn) return;
+    setPhone({ resolution: btn.dataset.value });
+  });
+  bitrateChips.addEventListener("click", function (e) {
+    const btn = e.target.closest("button[data-bps]");
+    if (!btn) return;
+    setPhone({ bitrateBps: Number(btn.dataset.bps) });
+  });
+  camChips.addEventListener("click", function (e) {
+    const btn = e.target.closest("button[data-value]");
+    if (!btn) return;
+    setPhone({ camera: btn.dataset.value });
+  });
+
+  loadView();
+  applyView();
+  fetchPhoneState();
+  connect();
+})();
+</script>
+</body>
+</html>
